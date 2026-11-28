@@ -424,7 +424,7 @@
       const kids = (b.children || []).slice(0, 4), up = Math.sin(a) < -0.2, ky0 = up ? by - 18 - (kids.length - 1) * 32 : by + bh + 34;
       kids.forEach((k, j) => text(g, k, { x, y: ky0 + j * 32, size: 26, maxW: bw + 40, maxLines: 1, color: C.cream, anchor: 'middle', at: t0 + .4 + j * .12, pen: false }));
       if (isF && !CL()) g.setAttribute('filter', 'url(#glow)');
-      on(t => g.style.opacity = dim ? .38 : 1);
+      on(t => g.style.opacity = dim ? (CL() ? .55 : .38) : 1);
     });
   };
 
