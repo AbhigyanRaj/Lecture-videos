@@ -2,7 +2,12 @@
 // Everything is a pure function of t, so frames can be captured in any order / in parallel.
 (function () {
   const NS = 'http://www.w3.org/2000/svg';
-  const C = { ink: '#16120f', cream: '#fff1d6', amber: '#f4a340', orange: '#e8692c', navy: '#1b2140', night: '#121731', brown: '#2b1d17', purple: '#7b4fb8' };
+  const C = { ink: '#16120f', cream: '#fff1d6', amber: '#f4a340', orange: '#e8692c', navy: '#1b2140', night: '#121731', brown: '#2b1d17', purple: '#7b4fb8', head: '#f4a340' };
+  // themes: 'ink' = hand-drawn dark (Biology), 'clean' = light editorial (CMM)
+  const PALETTES = { ink: Object.assign({}, C), clean: { ink: '#1f1f1f', cream: '#3d3d3d', amber: '#4f5fd9', orange: '#f9730c', navy: '#1b2140', night: '#121731', brown: '#2b1d17', purple: '#7b4fb8', head: '#1f1f1f' } };
+  let THEME = 'ink';
+  function setTheme(t) { THEME = PALETTES[t] ? t : 'ink'; Object.assign(C, PALETTES[THEME]); }
+  const clean_ = () => THEME === 'clean';
   const el = (tag, attrs = {}, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
   const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
   const lerp = (a, b, p) => a + (b - a) * p;
@@ -26,6 +31,7 @@
     const turb = el('feTurbulence', { type: 'fractalNoise', baseFrequency: '0.018', numOctaves: 2, seed: 1, result: 'n' }, f);
     el('feDisplacementMap', { in: 'SourceGraphic', in2: 'n', scale: 3.2, xChannelSelector: 'R', yChannelSelector: 'G' }, f);
     on(t => turb.setAttribute('seed', 1 + (Math.floor(t * 12) % 5)));
+    if (clean_()) f.querySelector('feDisplacementMap').setAttribute('scale', 0);
     // soft glow for highlights
     const g = el('filter', { id: 'glow', x: '-30%', y: '-30%', width: '160%', height: '160%' }, defs);
     el('feGaussianBlur', { stdDeviation: 14, result: 'b' }, g);
@@ -42,6 +48,7 @@
     el('stop', { offset: '55%', 'stop-color': '#000', 'stop-opacity': 0 }, v);
     el('stop', { offset: '100%', 'stop-color': '#000', 'stop-opacity': .55 }, v);
     const top = el('g', { 'pointer-events': 'none' }, svg);
+    if (clean_()) { f.querySelector('feColorMatrix').setAttribute('values', '0 0 0 0 .2  0 0 0 0 .2  0 0 0 0 .3  0 0 0 .035 0'); el('rect', { width: 1920, height: 1080, filter: 'url(#grain)' }, top); return top; }
     el('rect', { width: 1920, height: 1080, filter: 'url(#grain)' }, top);
     el('rect', { width: 1920, height: 1080, fill: 'url(#vig)' }, top);
     return top;
@@ -67,7 +74,14 @@
 
   // hand-write text (glyph outlines from textpaths.mjs) with a pen nib that follows the ink
   function write(parent, tp, { x, y, at, dur, color = C.cream, outline = C.ink, sw = 3.2, pen = null, anchor = 'start' }) {
-    const g = el('g', { transform: `translate(${anchor === 'middle' ? x - tp.w / 2 : anchor === 'end' ? x - tp.w : x},${y})` }, parent);
+    const gx = anchor === 'middle' ? x - tp.w / 2 : anchor === 'end' ? x - tp.w : x;
+    if (clean_()) {   // calm fade + rise, no pen
+      const g = el('g', {}, parent);
+      tp.glyphs.forEach(gl => el('path', { d: gl.d, fill: color }, g));
+      on(t => { const q = prog(t, at, Math.min(.6, dur + .25), 'out'); g.style.opacity = q; g.setAttribute('transform', `translate(${gx},${y + (1 - q) * 16})`); });
+      return g;
+    }
+    const g = el('g', { transform: `translate(${gx},${y})` }, parent);
     const ps = tp.glyphs.map(gl => el('path', { d: gl.d, fill: color, stroke: outline, 'stroke-width': sw, 'stroke-linejoin': 'round', 'stroke-linecap': 'round', 'paint-order': 'stroke', 'fill-opacity': 0 }, g));
     const items = draw(ps, at, dur, { fill: true, fillDelay: .02 });
     if (pen) pens.add(pen);
@@ -98,7 +112,9 @@
   // rough.js shape -> drawn-on group
   function rough(svg, parent, kind, args, opts, at, dur) {
     const rc = window.rough.svg(svg);
-    const node = rc[kind](...args, Object.assign({ roughness: 1.4, bowing: 1.2, strokeWidth: 5, stroke: C.ink, seed: 3 }, opts));
+    const o = Object.assign({ roughness: 1.4, bowing: 1.2, strokeWidth: 5, stroke: C.ink, seed: 3 }, opts);
+    if (clean_()) { o.roughness = 0; o.bowing = 0; o.strokeWidth = Math.max(2, o.strokeWidth * .6); if (o.fillStyle === 'hachure') o.fillStyle = 'solid'; }
+    const node = rc[kind](...args, o);
     parent.appendChild(node);
     const ps = [...node.querySelectorAll('path')];
     ps.forEach(p => { if (p.getAttribute('fill') && p.getAttribute('fill') !== 'none') { p.setAttribute('data-fill-opacity', 1); } });
@@ -121,11 +137,11 @@
 
   function reset() { tracks.length = 0; pens.clear(); }
   // ---- fonts + text (opentype in the browser; needs --allow-file-access-from-files) ----
-  const FONTS = {};
+  const FONTS = {}, FONT_URL = {};
   async function loadFonts(map) {
-    await Promise.all(Object.entries(map).map(([k, url]) => FONTS[k] ? null : new Promise((res, rej) => {
+    await Promise.all(Object.entries(map).map(([k, url]) => FONTS[k] && FONT_URL[k] === url ? null : new Promise((res, rej) => {
       const x = new XMLHttpRequest(); x.open('GET', url); x.responseType = 'arraybuffer';
-      x.onload = () => { try { FONTS[k] = window.opentype.parse(x.response); res(); } catch (e) { rej(e); } };
+      x.onload = () => { try { FONTS[k] = window.opentype.parse(x.response); FONT_URL[k] = url; res(); } catch (e) { rej(e); } };
       x.onerror = () => rej(new Error('font load failed ' + url)); x.send();
     })));
   }
@@ -160,5 +176,5 @@
     return { size: s, lines: L };
   }
   function render(t) { penShown = false; for (const fn of tracks) fn(t); pens.forEach(p => p.style.opacity = penShown ? 1 : 0); }
-  window.Ink = { C, el, setup, paper, draw, write, makePen, rough, key, prog, clamp, lerp, E, on, render, reset, loadFonts, tp, wrap, fit, measure };
+  window.Ink = { C, el, setup, paper, draw, write, makePen, rough, key, prog, clamp, lerp, E, on, render, reset, loadFonts, tp, wrap, fit, measure, setTheme, isClean: clean_ };
 })();

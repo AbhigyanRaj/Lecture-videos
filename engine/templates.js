@@ -4,6 +4,25 @@
   const { C, el, key, prog, clamp, on } = Ink;
   let svg, defs, R, D, PEN, LAY;                 // R[k] = reveal time of element k
   const W = 1920, H = 1080;
+  const CL = () => Ink.isClean();
+  const onAcc = () => CL() ? '#ffffff' : C.ink;          // text colour on an accent-filled shape
+  const REMAP = { '#1c1530': '#eef0fb', '#8fa6ff': '#e0660a', '#f08a4b': '#d5650f', '#f0b56a': '#d98a1c', '#8cc9f2': '#2f8fd0', '#ffd54a': '#d9a400',
+    '#f6e7b0': '#b89a3a', '#9fe09a': '#3f9d4a', '#7fbf7a': '#3f9d4a', '#e0a8ee': '#a24bbf', '#c9a8f0': '#7b4fb8', '#c98ad8': '#9a4fb5', '#f4a340': '#f9730c',
+    'Note': 'Sans', 'NoteB': 'SansB', 'Hand': 'Disp' };
+  const remap = v => {
+    if (typeof v !== 'string') return v;
+    if (REMAP[v]) return REMAP[v];
+    let m = v.match(/^rgba\((\d+),(\d+),(\d+),([.\d]+)\)$/);
+    if (m) { const a = +m[4], k = `${m[1]},${m[2]},${m[3]}`;
+      if (k === '18,14,28') return '#ffffff';
+      if (k === '255,241,214') return `rgba(31,31,31,${(a * .75).toFixed(2)})`;
+      if (k === '244,163,64') return `rgba(79,95,217,${(a * .5).toFixed(2)})`; }
+    return v;
+  };
+  if (!Element.prototype.__inkSet) {
+    const orig = Element.prototype.setAttribute; Element.prototype.__inkSet = orig;
+    Element.prototype.setAttribute = function (k, v) { return orig.call(this, k, (k === 'fill' || k === 'stroke' || k === 'font-family' || k === 'stop-color') && CL() ? remap(v) : v); };
+  }
 
   // ---------------- helpers ----------------
   const hash = s => { let h = 7; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
@@ -25,7 +44,7 @@
     });
     return { g, h: n * f.size * lh, size: f.size, lines: n };
   }
-  const heading = (parent, str, y, t0, o = {}) => text(parent, str, Object.assign({ x: W / 2, y, font: 'hand', size: 96, maxW: 1600, maxLines: 1, color: C.amber, anchor: 'middle', at: t0 }, o));
+  const heading = (parent, str, y, t0, o = {}) => text(parent, str, Object.assign({ x: W / 2, y, font: 'hand', size: 96, maxW: 1600, maxLines: 1, color: C.head, anchor: 'middle', at: t0 }, o));
 
   // image with pop / draw-in, breathing, optional boil
   function image(parent, id, cx, cy, w, h, t0, { pop = 'back', boil = true, breathe = .012, rot = 0 } = {}) {
@@ -35,7 +54,7 @@
       return g;
     }
     const im = el('image', { href: src, x: -w / 2, y: -h / 2, width: w, height: h, preserveAspectRatio: 'xMidYMid meet' }, g);
-    if (boil) im.setAttribute('filter', 'url(#boil)');
+    if (boil && !CL()) im.setAttribute('filter', 'url(#boil)');
     const ph = hash(id) % 10;
     on(t => {
       const p = prog(t, t0, .6, pop === 'back' ? 'back' : 'out');
@@ -56,6 +75,12 @@
   }
   function box(parent, x, y, w, h, t0, { fill = 'rgba(18,14,28,.55)', stroke = C.cream, sw = 4, seed = 3, dur = .5, r = 26 } = {}) {
     const g = el('g', {}, parent);
+    if (CL()) {
+      const acc = stroke === C.amber;
+      el('rect', { x, y, width: w, height: h, rx: r, fill: '#ffffff', stroke: acc ? C.amber : '#e4e4e7', 'stroke-width': acc ? 3 : 2, filter: 'url(#shadow)' }, g);
+      on(t => { const q = prog(t, t0, .45, 'out'); g.style.opacity = q; g.setAttribute('transform', `translate(0,${(1 - q) * 14})`); });
+      return g;
+    }
     const bg = el('rect', { x, y, width: w, height: h, rx: r, fill }, g);
     on(t => bg.style.opacity = clamp((t - t0 - dur * .3) / .3));
     Ink.rough(svg, g, 'rectangle', [x, y, w, h], { stroke, strokeWidth: sw, seed, roughness: 1.1 }, t0, dur);
@@ -70,16 +95,16 @@
   }
   function badge(parent, label, x, y, t0, color = C.amber) {
     const tpw = Ink.measure(label, 'bold', 34, 3) + 56;
-    const g = el('g', {}, parent);
-    const r = el('rect', { x: x, y: y - 40, width: tpw, height: 56, rx: 28, fill: color, stroke: C.ink, 'stroke-width': 4 }, g);
-    const tx = el('text', { x: x + tpw / 2, y: y - 2, 'text-anchor': 'middle', 'font-family': 'NoteB', 'font-size': 34, fill: C.ink, 'letter-spacing': 3 }, g); tx.textContent = label;
+    const g = el('g', {}, parent), cl = CL();
+    const r = el('rect', cl ? { x: x, y: y - 40, width: tpw, height: 56, rx: 28, fill: color, 'fill-opacity': .12 } : { x: x, y: y - 40, width: tpw, height: 56, rx: 28, fill: color, stroke: C.ink, 'stroke-width': 4 }, g);
+    const tx = el('text', { x: x + tpw / 2, y: y - 2, 'text-anchor': 'middle', 'font-family': 'NoteB', 'font-size': cl ? 28 : 34, fill: cl ? REMAP[color] || color : C.ink, 'letter-spacing': 3 }, g); tx.textContent = label;
     on(t => { const p = prog(t, t0, .4, 'back'); g.setAttribute('transform', `translate(${x + tpw / 2},${y - 12}) scale(${Math.max(.001, p)}) translate(${-(x + tpw / 2)},${-(y - 12)})`); });
     return tpw;
   }
   function numDot(parent, n, x, y, t0, r = 30, fill = C.amber) {
     const g = el('g', {}, parent);
-    el('circle', { cx: x, cy: y, r, fill, stroke: C.ink, 'stroke-width': 4 }, g);
-    const tx = el('text', { x, y: y + r * .38, 'text-anchor': 'middle', 'font-family': 'Hand', 'font-size': r * 1.15, fill: C.ink }, g); tx.textContent = n;
+    el('circle', CL() ? { cx: x, cy: y, r, fill } : { cx: x, cy: y, r, fill, stroke: C.ink, 'stroke-width': 4 }, g);
+    const tx = el('text', { x, y: y + r * .38, 'text-anchor': 'middle', 'font-family': CL() ? 'NoteB' : 'Hand', 'font-size': r * (CL() ? 1.0 : 1.15), fill: onAcc() }, g); tx.textContent = n;
     on(t => { const p = prog(t, t0, .35, 'back'); g.setAttribute('transform', `translate(${x},${y}) scale(${Math.max(.001, p)}) translate(${-x},${-y})`); });
     return g;
   }
@@ -101,7 +126,7 @@
       tick(L, 470, y - 14, t0, 1);
       text(L, gTxt, { x: 520, y, size: 46, maxW: 1000, maxLines: 1, at: t0 + .15 });
     });
-    sparkles(L, [[260, 250], [1660, 300], [1600, 820], [330, 840]], at(0) + 1);
+    if (!CL()) sparkles(L, [[260, 250], [1660, 300], [1600, 820], [330, 840]], at(0) + 1);
   };
 
   TPL.term = (s, L) => {
@@ -177,7 +202,7 @@
       const bx = el('rect', { x, y: crumbsY - 30, width: cw, height: 60, rx: 30, stroke: C.ink, 'stroke-width': 4 }, g);
       const tx = el('text', { x: x + cw / 2, y: crumbsY + 12, 'text-anchor': 'middle', 'font-family': 'Note', 'font-size': 36 }, g); tx.textContent = l.label;
       if (i) { const a = el('text', { x: x - gap / 2, y: crumbsY + 12, 'text-anchor': 'middle', 'font-family': 'Note', 'font-size': 36, fill: C.cream }, g); a.textContent = '›'; }
-      on(t => { g.style.opacity = clamp((t - at(i)) / .3); const act = t >= at(i) && (i === n - 1 || t < at(i + 1)); bx.setAttribute('fill', act ? C.amber : '#1c1530'); tx.setAttribute('fill', act ? C.ink : C.cream); });
+      on(t => { g.style.opacity = clamp((t - at(i)) / .3); const act = t >= at(i) && (i === n - 1 || t < at(i + 1)); bx.setAttribute('fill', act ? C.amber : '#1c1530'); tx.setAttribute('fill', act ? onAcc() : C.cream); });
     });
   };
 
@@ -188,13 +213,20 @@
     let k = 1 + nc; const ptAt = cols.map(() => []);
     const maxP = Math.max(...cols.map(c => c.points.length));
     for (let r = 0; r < maxP; r++) cols.forEach((c, ci) => { if (r < c.points.length) ptAt[ci][r] = k++; });
+    let top = 210, ch = 800, imgW = 260, imgH = 230, imgY = 480, ptY = hasImg ? 650 : 420;
+    if (CL()) {
+      const ph = cols.map(c => c.points.reduce((a, p) => a + Ink.fit(p, 'note', 42, cw - 110, 2).lines.length * 42 * 1.2 + 34, 0));
+      imgW = nc === 2 ? 420 : 340; imgH = nc === 2 ? 330 : 280;
+      ch = Math.min(800, 140 + (hasImg ? imgH + 40 : 0) + Math.max(...ph) + 30); top = Math.round(610 - ch / 2);
+      imgY = top + 140 + imgH / 2; ptY = top + 140 + (hasImg ? imgH + 40 : 0) + 30;
+    }
     cols.forEach((c, ci) => {
       const x = xs[ci], t0 = at(1 + ci);
-      box(L, x - cw / 2, 210, cw, 800, t0, { seed: 20 + ci });
-      text(L, c.head, { x, y: 300, font: 'hand', size: 72, maxW: cw - 60, maxLines: 1, color: C.amber, anchor: 'middle', at: t0 + .2 });
-      let y = 360;
-      if (c.img) { image(L, c.img.id, x, 480, 260, 230, t0 + .3); }
-      y = hasImg ? 650 : 420;
+      box(L, x - cw / 2, top, cw, ch, t0, { seed: 20 + ci });
+      text(L, c.head, { x, y: top + 90, font: 'hand', size: 72, maxW: cw - 60, maxLines: 1, color: C.amber, anchor: 'middle', at: t0 + .2 });
+      let y;
+      if (c.img) { image(L, c.img.id, x, imgY, imgW, imgH, t0 + .3); }
+      y = ptY;
       c.points.forEach((p, r) => {
         const tp = at(ptAt[ci][r]);
         el('circle', { cx: x - cw / 2 + 50, cy: y - 14, r: 8, fill: C.amber }, L).style.opacity = 0;
@@ -368,23 +400,30 @@
     const br = s.branches || [], n = br.length, cx = W / 2, cy = s.title ? 600 : 560, focus = s.focus ?? -1;
     if (s.title) heading(L, s.title, 105, at(0), { size: 70 });
     const cg = el('g', {}, L);
+    if (CL()) {
+      const f = Ink.fit(s.center, 'hand', 50, 420, 2), ce = el('rect', { x: cx - 250, y: cy - 80, width: 500, height: 160, rx: 80, fill: C.amber }, cg);
+      on(t => { const q = prog(t, at(0), .45, 'out'); cg.style.opacity = q; cg.setAttribute('transform', `translate(${cx},${cy}) scale(${.92 + .08 * q}) translate(${-cx},${-cy})`); });
+      text(L, s.center, { x: cx, y: cy + 17 - (f.lines.length - 1) * f.size * .52, font: 'hand', size: 50, maxW: 420, maxLines: 2, color: '#ffffff', anchor: 'middle', at: at(0) + .2, lh: 1.04 });
+    } else {
     Ink.rough(svg, cg, 'ellipse', [cx, cy, 420, 150], { fill: 'rgba(244,163,64,.25)', fillStyle: 'solid', stroke: C.amber, strokeWidth: 6, seed: 400 }, at(0), .5);
     text(L, s.center, { x: cx, y: cy + 14, font: 'hand', size: 50, maxW: 370, maxLines: 2, color: C.cream, anchor: 'middle', at: at(0) + .3, lh: 1.0 });
+    }
     const rx = 690, ry = s.title ? 300 : 330, bw = n > 6 ? 320 : 350;
     br.forEach((b, i) => {
       const a = -Math.PI / 2 + i * 2 * Math.PI / n, x = cx + rx * Math.cos(a), y = cy + ry * Math.sin(a), t0 = at(1 + i);
       const isF = i === focus, dim = focus >= 0 && !isF;
       const g = el('g', {}, L);
       const ex = cx + 215 * Math.cos(a), ey = cy + 80 * Math.sin(a);
-      Ink.rough(svg, g, 'curve', [[[ex, ey], [(ex + x) / 2 + 30 * Math.sin(a), (ey + y) / 2 - 20 * Math.cos(a)], [x - (bw / 2) * Math.cos(a) * .7, y - 40 * Math.sin(a)]]], { stroke: isF ? C.amber : C.cream, strokeWidth: isF ? 7 : 4, seed: 410 + i }, t0, .4);
+      Ink.rough(svg, g, 'curve', [[[ex, ey], [(ex + x) / 2 + 30 * Math.sin(a), (ey + y) / 2 - 20 * Math.cos(a)], [x - (bw / 2) * Math.cos(a) * .7, y - 40 * Math.sin(a)]]], { stroke: isF ? C.amber : (CL() ? '#c9cad3' : C.cream), strokeWidth: isF ? 7 : 4, seed: 410 + i }, t0, .4);
       const bh = 84, bx = x - bw / 2, by = y - bh / 2;
-      const fill = el('rect', { x: bx, y: by, width: bw, height: bh, rx: 40, fill: isF ? C.amber : 'rgba(18,14,28,.7)' }, g);
-      on(t => fill.style.opacity = clamp((t - t0 - .2) / .3));
-      Ink.rough(svg, g, 'rectangle', [bx, by, bw, bh], { stroke: isF ? C.amber : C.cream, strokeWidth: 4, seed: 420 + i }, t0, .4);
-      text(g, b.label, { x, y: y + 13, font: 'hand', size: 40, maxW: bw - 64, maxLines: 1, color: isF ? C.ink : C.amber, outline: isF ? C.amber : C.ink, anchor: 'middle', at: t0 + .15 });
+      const fill = el('rect', CL() ? { x: bx, y: by, width: bw, height: bh, rx: 42, fill: isF ? C.amber : '#ffffff', stroke: isF ? C.amber : '#e4e4e7', 'stroke-width': 2, filter: 'url(#shadow)' }
+                                   : { x: bx, y: by, width: bw, height: bh, rx: 40, fill: isF ? C.amber : 'rgba(18,14,28,.7)' }, g);
+      on(t => fill.style.opacity = clamp((t - t0 - (CL() ? 0 : .2)) / .3));
+      if (!CL()) Ink.rough(svg, g, 'rectangle', [bx, by, bw, bh], { stroke: isF ? C.amber : C.cream, strokeWidth: 4, seed: 420 + i }, t0, .4);
+      text(g, b.label, { x, y: y + 13, font: 'hand', size: 40, maxW: bw - 64, maxLines: 1, color: isF ? onAcc() : C.amber, outline: isF ? C.amber : C.ink, anchor: 'middle', at: t0 + .15 });
       const kids = (b.children || []).slice(0, 4), up = Math.sin(a) < -0.2, ky0 = up ? by - 18 - (kids.length - 1) * 32 : by + bh + 34;
       kids.forEach((k, j) => text(g, k, { x, y: ky0 + j * 32, size: 26, maxW: bw + 40, maxLines: 1, color: C.cream, anchor: 'middle', at: t0 + .4 + j * .12, pen: false }));
-      if (isF) g.setAttribute('filter', 'url(#glow)');
+      if (isF && !CL()) g.setAttribute('filter', 'url(#glow)');
       on(t => g.style.opacity = dim ? .38 : 1);
     });
   };
@@ -455,7 +494,7 @@
       const fill = { na: C.amber, k: '#9a6bdc', solute: '#e8692c', plus: '#f4a340', minus: '#6fb3e8', dot: C.amber }[kind] || C.amber;
       el('circle', { r, fill, stroke: C.ink, 'stroke-width': 3 }, g);
       const sym = { na: '+', k: '+', plus: '+', minus: '−' }[kind];
-      if (sym) { const tx = el('text', { y: r * .38, 'text-anchor': 'middle', 'font-family': 'Hand', 'font-size': r * 1.2, fill: C.ink }, g); tx.textContent = sym; }
+      if (sym) { const tx = el('text', { y: r * .38, 'text-anchor': 'middle', 'font-family': 'Hand', 'font-size': r * 1.2, fill: onAcc() }, g); tx.textContent = sym; }
     }
     return g;
   }
@@ -551,6 +590,14 @@
 
   // ---------------- scene shell ----------------
   function background(kind, L) {
+    if (CL()) {   // near-white page with two soft colour glows (sunrise orange + periwinkle), placed per scene
+      el('rect', { width: W, height: H, fill: '#fbfbfa' }, L);
+      const h = hash(D.scene.type + D.meta.index), side = h % 2;
+      const a = el('ellipse', { cx: side ? 1650 : 270, cy: 1120, rx: 820, ry: 420, fill: 'url(#glowA)' }, L);
+      const b = el('ellipse', { cx: side ? 160 : 1760, cy: -60, rx: 760, ry: 380, fill: 'url(#glowB)' }, L);
+      on(t => { a.setAttribute('transform', `translate(${18 * Math.sin(t * .25)},0)`); b.setAttribute('transform', `translate(${-14 * Math.sin(t * .2)},0)`); });
+      return;
+    }
     if (kind === 'cave') {
       el('rect', { width: W, height: H, fill: 'url(#cave)' }, L);
       el('ellipse', { cx: W / 2, cy: 560, rx: 1000, ry: 560, fill: 'url(#warm)', opacity: .7 }, L);
@@ -566,6 +613,14 @@
     }
   }
   function gradients() {
+    if (CL()) {
+      const A = el('radialGradient', { id: 'glowA', cx: '50%', cy: '50%', r: '50%' }, defs);
+      el('stop', { offset: 0, 'stop-color': '#ffb053', 'stop-opacity': .55 }, A); el('stop', { offset: .45, 'stop-color': '#f9730c', 'stop-opacity': .16 }, A); el('stop', { offset: 1, 'stop-color': '#f9730c', 'stop-opacity': 0 }, A);
+      const B = el('radialGradient', { id: 'glowB', cx: '50%', cy: '50%', r: '50%' }, defs);
+      el('stop', { offset: 0, 'stop-color': '#a5bbfc', 'stop-opacity': .6 }, B); el('stop', { offset: .5, 'stop-color': '#a5bbfc', 'stop-opacity': .18 }, B); el('stop', { offset: 1, 'stop-color': '#a5bbfc', 'stop-opacity': 0 }, B);
+      const sh = el('filter', { id: 'shadow', x: '-10%', y: '-10%', width: '120%', height: '140%' }, defs);
+      el('feDropShadow', { dx: 0, dy: 8, stdDeviation: 14, 'flood-color': '#1f2140', 'flood-opacity': .08 }, sh);
+    }
     const sky = el('linearGradient', { id: 'sky', x1: 0, y1: 0, x2: 0, y2: 1 }, defs);
     el('stop', { offset: 0, 'stop-color': '#151a36' }, sky); el('stop', { offset: 1, 'stop-color': '#262c50' }, sky);
     const warm = el('radialGradient', { id: 'warm', cx: '50%', cy: '50%', r: '50%' }, defs);
@@ -575,11 +630,16 @@
   }
   function chrome(L) {   // chapter tag + block progress bar
     const m = D.meta;
-    if (m.chapter) { const tx = el('text', { x: 60, y: 1050, 'font-family': 'Note', 'font-size': 28, fill: 'rgba(255,241,214,.55)' }, L); tx.textContent = m.chapter; }
-    const bar = el('rect', { x: 0, y: 1074, height: 6, fill: C.amber, opacity: .8 }, L);
+    if (m.chapter) { const tx = el('text', { x: 60, y: 1046, 'font-family': 'Note', 'font-size': CL() ? 24 : 28, fill: CL() ? '#8a8a8f' : 'rgba(255,241,214,.55)', 'letter-spacing': CL() ? 1 : 0 }, L); tx.textContent = m.chapter; }
+    const bar = el('rect', { x: 0, y: CL() ? 1076 : 1074, height: CL() ? 4 : 6, fill: C.amber, opacity: .8 }, L);
     on(t => bar.setAttribute('width', W * clamp((m.offset + t) / m.total)));
   }
   function transitions(L, dur) {   // ink wipe in, fade out
+    if (CL()) {   // soft fade through the page colour
+      const a = el('rect', { width: W, height: H, fill: '#fbfbfa' }, L), b = el('rect', { width: W, height: H, fill: '#fbfbfa' }, L);
+      on(t => { a.style.opacity = 1 - prog(t, 0, .4, 'out'); b.style.opacity = prog(t, dur - .3, .3, 'in'); });
+      return;
+    }
     const kind = hash(D.meta.index) % 3, cover = el('g', {}, L);
     if (kind === 0) {
       const c = el('circle', { cx: W / 2, cy: H / 2, r: 0, fill: 'none', stroke: '#0d0f1e', 'stroke-width': 2400 }, cover);
@@ -597,7 +657,9 @@
 
   window.init = async (data) => {
     D = data; svg = document.getElementById('s'); svg.innerHTML = ''; Ink.reset();
-    await Ink.loadFonts({ hand: '../assets/fonts/GochiHand-Regular.ttf', note: '../assets/fonts/Kalam-Regular.ttf', bold: '../assets/fonts/Kalam-Bold.ttf' });
+    Ink.setTheme((D.meta || {}).theme || 'ink');
+    await Ink.loadFonts(CL() ? { hand: '../assets/fonts/Newsreader.ttf', note: '../assets/fonts/Figtree-500.woff', bold: '../assets/fonts/Figtree-600.woff' }
+                             : { hand: '../assets/fonts/GochiHand-Regular.ttf', note: '../assets/fonts/Kalam-Regular.ttf', bold: '../assets/fonts/Kalam-Bold.ttf' });
     defs = Ink.setup(svg); gradients();
     const s = D.scene, lines = D.timing.lines, dur = D.timing.dur;
     // reveal times: element k -> start of the line that shows it
