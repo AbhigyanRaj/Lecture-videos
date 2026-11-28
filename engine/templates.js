@@ -441,7 +441,7 @@
     const yl = el('g', { transform: `translate(${X0 - 150},${(Y0 + Y1) / 2}) rotate(-90)` }, L);
     text(yl, P.ylabel || 'value', { x: 0, y: 0, size: 44, maxLines: 1, anchor: 'middle', at: at(0) + .6 });
     const step = (ymax - ymin) > 160 ? 50 : (ymax - ymin) > 40 ? 20 : 10;
-    for (let v = Math.ceil(ymin / step) * step; v <= ymax; v += step) {
+    if (!CL() || s.ticks) for (let v = Math.ceil(ymin / step) * step; v <= ymax; v += step) {
       const t = el('text', { x: X0 - 22, y: py(v) + 12, 'text-anchor': 'end', 'font-family': 'Note', 'font-size': 32, fill: C.cream }, L); t.textContent = String(v);
       on(tt => t.style.opacity = clamp((tt - at(0) - .5) / .3));
     }
