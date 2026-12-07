@@ -1,0 +1,39 @@
+name: render-old
+on:
+  workflow_dispatch:
+    inputs:
+      name: { description: "video id", required: true }
+      shards: { description: "JSON array of shard ids", required: true }
+      tag: { description: "release tag holding the bundle", required: true }
+permissions: { contents: read }
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix: { shard: "${{ fromJson(inputs.shards) }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: install browser, ffmpeg, fonts
+        run: |
+          for i in 1 2 3 4; do npx playwright install --with-deps chromium-headless-shell && break; echo "retry $i"; sleep 15; done
+          for i in 1 2 3 4; do (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-noto-color-emoji > /dev/null) && break; echo "retry $i"; sleep 15; done
+          mkdir -p ~/.local/share/fonts
+          curl -sSL --retry 5 -o ~/.local/share/fonts/Figtree.ttf "https://github.com/google/fonts/raw/main/ofl/figtree/Figtree%5Bwght%5D.ttf"
+          curl -sSL --retry 5 -o ~/.local/share/fonts/Gelasio.ttf "https://github.com/google/fonts/raw/main/ofl/gelasio/Gelasio%5Bwght%5D.ttf"
+          fc-cache -f > /dev/null; fc-list | grep -ci -E "figtree|gelasio|emoji"
+      - name: fetch bundle
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release download "${{ inputs.tag }}" -p "bundle.tar.gz" && tar xzf bundle.tar.gz
+      - name: render shard
+        env: { RENDER_FPS: "24", X264_PRESET: veryfast }
+        run: |
+          mkdir -p out
+          cat work/shards/${{ matrix.shard }}.txt | xargs -P 2 -I{} sh -c 'node old/scripts/render_scene.mjs work/{}.data.json out/{}.mp4 work/{}.wav && echo "done {}"'
+      - uses: actions/upload-artifact@v4
+        with: { name: "${{ inputs.name }}-shard-${{ matrix.shard }}", path: out/*.mp4, retention-days: 2, compression-level: 0 }
